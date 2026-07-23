@@ -1,0 +1,129 @@
+// Prisma schema for ChoreMate ("Together")
+// Run `npm run prisma:migrate` after setting DATABASE_URL in .env
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum Recurrence {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum TaskStatus {
+  PENDING
+  DONE
+  OVERDUE
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String
+  name          String
+  points        Int      @default(0)
+  streakCount   Int      @default(0)
+  lastCompletedAt DateTime?
+  createdAt     DateTime @default(now())
+
+  memberships       HouseholdMember[]
+  assignedTasks     Task[]            @relation("AssignedTasks")
+  relaysSent        AttentionRelay[]  @relation("RelayFrom")
+  relaysReceived    AttentionRelay[]  @relation("RelayTo")
+}
+
+model Household {
+  id          String   @id @default(uuid())
+  name        String
+  inviteCode  String   @unique
+  createdAt   DateTime @default(now())
+
+  members     HouseholdMember[]
+  tasks       Task[]
+  goals       SharedGoal[]
+  rewards     Reward[]
+}
+
+model HouseholdMember {
+  id           String   @id @default(uuid())
+  role         Role     @default(MEMBER)
+  joinedAt     DateTime @default(now())
+
+  user         User      @relation(fields: [userId], references: [id])
+  userId       String
+  household    Household @relation(fields: [householdId], references: [id])
+  householdId  String
+
+  @@unique([userId, householdId])
+}
+
+model Task {
+  id            String     @id @default(uuid())
+  title         String
+  category      String
+  dueDate       DateTime
+  recurrence    Recurrence @default(NONE)
+  status        TaskStatus @default(PENDING)
+  completedAt   DateTime?
+  createdAt     DateTime   @default(now())
+
+  household     Household  @relation(fields: [householdId], references: [id])
+  householdId   String
+
+  assignee      User?      @relation("AssignedTasks", fields: [assigneeId], references: [id])
+  assigneeId    String?
+
+  attentionRelay AttentionRelay?
+}
+
+// "Естафета уваги" — компенсаційний жест за прострочену задачу
+model AttentionRelay {
+  id           String   @id @default(uuid())
+  gestureType  String   // e.g. "coffee", "dinner", "movie_choice", "custom"
+  customText   String?
+  createdAt    DateTime @default(now())
+
+  task         Task     @relation(fields: [taskId], references: [id])
+  taskId       String   @unique
+
+  fromUser     User     @relation("RelayFrom", fields: [fromUserId], references: [id])
+  fromUserId   String
+
+  toUser       User     @relation("RelayTo", fields: [toUserId], references: [id])
+  toUserId     String
+}
+
+// nice to have: спільні цілі
+model SharedGoal {
+  id            String    @id @default(uuid())
+  title         String
+  targetPoints  Int
+  currentPoints Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  household     Household @relation(fields: [householdId], references: [id])
+  householdId   String
+}
+
+// nice to have: винагороди за бали
+model Reward {
+  id           String    @id @default(uuid())
+  title        String
+  pointsCost   Int
+  createdAt    DateTime  @default(now())
+
+  household    Household @relation(fields: [householdId], references: [id])
+  householdId  String
+}

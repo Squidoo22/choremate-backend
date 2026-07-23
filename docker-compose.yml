@@ -1,0 +1,18 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: choremate-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: choremate
+      POSTGRES_PASSWORD: choremate
+      POSTGRES_DB: choremate
+    ports:
+      - "5432:5432"
+    volumes:
+      - choremate_pg_data:/var/lib/postgresql/data
+
+volumes:
+  choremate_pg_data:
