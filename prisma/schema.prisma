@@ -1,4 +1,4 @@
-// Prisma schema for ChoreMate ("Together")
+// Prisma schema for ChoreMate
 // Run `npm run prisma:migrate` after setting DATABASE_URL in .env
 
 generator client {
@@ -15,6 +15,11 @@ enum Role {
   MEMBER
 }
 
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
 enum Recurrence {
   NONE
   DAILY
@@ -29,101 +34,138 @@ enum TaskStatus {
 }
 
 model User {
-  id            String   @id @default(uuid())
-  email         String   @unique
-  passwordHash  String
-  name          String
-  points        Int      @default(0)
-  streakCount   Int      @default(0)
-  lastCompletedAt DateTime?
-  createdAt     DateTime @default(now())
+  id       String  @id @default(uuid())
+  email    String  @unique
+  name     String
+  avatarUrl String?
 
-  memberships       HouseholdMember[]
-  assignedTasks     Task[]            @relation("AssignedTasks")
-  relaysSent        AttentionRelay[]  @relation("RelayFrom")
-  relaysReceived    AttentionRelay[]  @relation("RelayTo")
+  // Null for accounts created purely through an OAuth provider.
+  passwordHash String?
+  // Invalidates access tokens issued before a password change.
+  passwordChangedAt DateTime?
+
+  // Google is an additional sign-in method layered on top of email/password.
+  googleId      String?  @unique
+  emailVerified Boolean  @default(false)
+  providers     AuthProvider[] @default([LOCAL])
+
+  points          Int       @default(0)
+  streakCount     Int       @default(0)
+  lastCompletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships    HouseholdMember[]
+  refreshTokens  RefreshToken[]
+  assignedTasks  Task[]            @relation("AssignedTasks")
+  relaysSent     AttentionRelay[]  @relation("RelayFrom")
+  relaysReceived AttentionRelay[]  @relation("RelayTo")
+}
+
+// Rotating refresh tokens. Only the hash is persisted, never the raw token.
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  // Set when this token was rotated, so reuse of an old token is detectable.
+  replacedById String? @unique
+  userAgent String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model Household {
-  id          String   @id @default(uuid())
-  name        String
-  inviteCode  String   @unique
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  name       String
+  inviteCode String   @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  members     HouseholdMember[]
-  tasks       Task[]
-  goals       SharedGoal[]
-  rewards     Reward[]
+  members HouseholdMember[]
+  tasks   Task[]
+  goals   SharedGoal[]
+  rewards Reward[]
 }
 
 model HouseholdMember {
-  id           String   @id @default(uuid())
-  role         Role     @default(MEMBER)
-  joinedAt     DateTime @default(now())
+  id       String   @id @default(uuid())
+  role     Role     @default(MEMBER)
+  joinedAt DateTime @default(now())
 
-  user         User      @relation(fields: [userId], references: [id])
-  userId       String
-  household    Household @relation(fields: [householdId], references: [id])
-  householdId  String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String
 
   @@unique([userId, householdId])
+  @@index([householdId])
 }
 
 model Task {
-  id            String     @id @default(uuid())
-  title         String
-  category      String
-  dueDate       DateTime
-  recurrence    Recurrence @default(NONE)
-  status        TaskStatus @default(PENDING)
-  completedAt   DateTime?
-  createdAt     DateTime   @default(now())
+  id          String     @id @default(uuid())
+  title       String
+  category    String
+  dueDate     DateTime
+  recurrence  Recurrence @default(NONE)
+  status      TaskStatus @default(PENDING)
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
 
-  household     Household  @relation(fields: [householdId], references: [id])
-  householdId   String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String
 
-  assignee      User?      @relation("AssignedTasks", fields: [assigneeId], references: [id])
-  assigneeId    String?
+  assignee   User?   @relation("AssignedTasks", fields: [assigneeId], references: [id])
+  assigneeId String?
 
   attentionRelay AttentionRelay?
+
+  @@index([householdId, status])
 }
 
 // "Естафета уваги" — компенсаційний жест за прострочену задачу
 model AttentionRelay {
-  id           String   @id @default(uuid())
-  gestureType  String   // e.g. "coffee", "dinner", "movie_choice", "custom"
-  customText   String?
-  createdAt    DateTime @default(now())
+  id          String   @id @default(uuid())
+  gestureType String
+  customText  String?
+  createdAt   DateTime @default(now())
 
-  task         Task     @relation(fields: [taskId], references: [id])
-  taskId       String   @unique
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  taskId String @unique
 
-  fromUser     User     @relation("RelayFrom", fields: [fromUserId], references: [id])
-  fromUserId   String
+  fromUser   User   @relation("RelayFrom", fields: [fromUserId], references: [id])
+  fromUserId String
 
-  toUser       User     @relation("RelayTo", fields: [toUserId], references: [id])
-  toUserId     String
+  toUser   User   @relation("RelayTo", fields: [toUserId], references: [id])
+  toUserId String
 }
 
 // nice to have: спільні цілі
 model SharedGoal {
-  id            String    @id @default(uuid())
+  id            String   @id @default(uuid())
   title         String
   targetPoints  Int
-  currentPoints Int       @default(0)
-  createdAt     DateTime  @default(now())
+  currentPoints Int      @default(0)
+  createdAt     DateTime @default(now())
 
-  household     Household @relation(fields: [householdId], references: [id])
-  householdId   String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String
 }
 
 // nice to have: винагороди за бали
 model Reward {
-  id           String    @id @default(uuid())
-  title        String
-  pointsCost   Int
-  createdAt    DateTime  @default(now())
+  id         String   @id @default(uuid())
+  title      String
+  pointsCost Int
+  createdAt  DateTime @default(now())
 
-  household    Household @relation(fields: [householdId], references: [id])
-  householdId  String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  householdId String
 }
