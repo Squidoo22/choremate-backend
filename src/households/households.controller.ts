@@ -18,6 +18,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CreateHouseholdDto } from './dto/create-household.dto';
@@ -47,7 +48,13 @@ export class HouseholdsController {
 
   @Post('join')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Приєднатися до простору за кодом запрошення' })
+  // Tighter than the global limit: this is the only endpoint where an invite
+  // code can be guessed, so failed attempts should be expensive.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Приєднатися до простору за кодом запрошення',
+    description: 'Приймає `inviteCode` або `invite_code`. Регістр і роздільники ігноруються.',
+  })
   @ApiOkResponse({ type: HouseholdResponseDto })
   @ApiNotFoundResponse({ description: 'Простір із таким кодом не знайдено' })
   @ApiConflictResponse({ description: 'Користувач уже є учасником' })
