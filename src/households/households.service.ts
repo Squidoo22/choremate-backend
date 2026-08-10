@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 
 import { appConfig } from '../config/app.config';
 import type { CreateHouseholdDto } from './dto/create-household.dto';
@@ -14,6 +15,9 @@ import { HouseholdResponseDto, toHouseholdResponse } from './dto/household-respo
 import type { JoinHouseholdDto } from './dto/join-household.dto';
 import { HouseholdsRepository, HouseholdWithMembers } from './households.repository';
 import { InviteCodeService } from './invite-code.service';
+
+/** Prisma's unique-constraint violation. */
+const DUPLICATE_KEY_ERROR = 'P2002';
 
 @Injectable()
 export class HouseholdsService {
@@ -43,6 +47,7 @@ export class HouseholdsService {
     const household = await this.householdsRepository.findByInviteCode(dto.inviteCode);
 
     if (!household) {
+      this.logger.warn(`User ${userId} used an unknown invite code`);
       throw new NotFoundException('Простір із таким кодом не знайдено');
     }
 
@@ -52,7 +57,20 @@ export class HouseholdsService {
       throw new ConflictException('Ви вже є учасником цього простору');
     }
 
-    await this.householdsRepository.addMember(userId, household.id);
+    try {
+      await this.householdsRepository.addMember(userId, household.id);
+    } catch (error) {
+      // Two parallel joins can both pass the check above; the composite unique
+      // index on (userId, householdId) is what actually prevents a double link.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === DUPLICATE_KEY_ERROR
+      ) {
+        throw new ConflictException('Ви вже є учасником цього простору');
+      }
+
+      throw error;
+    }
 
     this.logger.log(`User ${userId} joined household ${household.id}`);
 

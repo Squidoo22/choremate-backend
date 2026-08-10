@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 
 import { appConfig } from '../config/app.config';
 import { HouseholdsRepository, HouseholdWithMembers } from './households.repository';
@@ -143,6 +143,31 @@ describe('HouseholdsService', () => {
         ConflictException,
       );
       expect(repository.addMember).not.toHaveBeenCalled();
+    });
+
+    it('409s when a concurrent join wins the race to the unique index', async () => {
+      repository.findByInviteCode.mockResolvedValue(buildHousehold());
+      repository.findMembership.mockResolvedValue(null);
+      repository.addMember.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: '6.0.0',
+        }),
+      );
+
+      await expect(service.join({ inviteCode: 'K7M2QPXR' }, 'user-2')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('does not swallow unrelated database errors', async () => {
+      repository.findByInviteCode.mockResolvedValue(buildHousehold());
+      repository.findMembership.mockResolvedValue(null);
+      repository.addMember.mockRejectedValue(new Error('connection lost'));
+
+      await expect(service.join({ inviteCode: 'K7M2QPXR' }, 'user-2')).rejects.toThrow(
+        'connection lost',
+      );
     });
   });
 
