@@ -12,6 +12,7 @@ import { HealthModule } from './health/health.module';
 import { HouseholdsModule } from './households/households.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
+import { AssistantModule } from './assistant/assistant.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     HouseholdsModule,
     HealthModule,
+    AssistantModule,
   ],
   providers: [
     // Order matters: rate limiting runs before authentication.
