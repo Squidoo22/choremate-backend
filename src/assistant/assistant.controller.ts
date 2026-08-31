@@ -15,6 +15,9 @@ export class AssistantController {
 
   @Post('chat')
   async chat(@Body() dto: AssistantChatDto) {
-    return this.assistantService.chat(dto.messages);
+    return this.assistantService.chat(
+      dto.messages,
+      dto.context,
+    );
   }
 }
